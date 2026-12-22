@@ -4299,7 +4299,8 @@ async def on_member_remove(member):
         
 @bot.tree.command(
     name="出席修正",
-    description="現在の連続出席日数を修正します"
+    description="現在の連続出席日数を修正します",
+    guild=discord.Object(id=GUILD_ID)
 )
 @app_commands.guild_only()
 @app_commands.default_permissions(administrator=True)
@@ -4367,7 +4368,8 @@ async def admin_attendance_edit(
 
 @bot.tree.command(
     name="最高出席修正",
-    description="歴代最高出席日数を修正します"
+    description="歴代最高出席日数を修正します",
+    guild=discord.Object(id=GUILD_ID)
 )
 @app_commands.guild_only()
 @app_commands.default_permissions(administrator=True)

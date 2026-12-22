@@ -3378,6 +3378,95 @@ async def get_attendance_name(guild, row):
         or f"名前未取得 ({user_id})"
     )
 
+@bot.tree.command(
+    name="出席名前同期",
+    description="出席記録のユーザー名を一括更新します",
+    guild=discord.Object(id=GUILD_ID)
+)
+@app_commands.guild_only()
+@app_commands.default_permissions(administrator=True)
+@app_commands.checks.has_permissions(administrator=True)
+async def sync_attendance_names(
+    interaction: discord.Interaction
+):
+    await interaction.response.defer(ephemeral=True)
+
+    success = 0
+    failed = 0
+    start = 0
+
+    try:
+        while True:
+            res = await asyncio.to_thread(
+                lambda: supabase.table("vc_count")
+                .select("user_id,username,display_name")
+                .order("user_id")
+                .range(start, start + 99)
+                .execute()
+            )
+
+            if not res.data:
+                break
+
+            for row in res.data:
+                try:
+                    user_id = int(row["user_id"])
+                    member = interaction.guild.get_member(user_id)
+
+                    if member is None:
+                        try:
+                            member = await interaction.guild.fetch_member(
+                                user_id
+                            )
+                        except discord.NotFound:
+                            pass
+
+                    user = member
+
+                    if user is None:
+                        user = await bot.fetch_user(user_id)
+
+                    display_name = (
+                        member.display_name if member
+                        else row.get("display_name") or user.display_name
+                    )
+
+                    await asyncio.to_thread(
+                        lambda: supabase.table("vc_count")
+                        .update({
+                            "username": user.name,
+                            "display_name": display_name
+                        })
+                        .eq("user_id", row["user_id"])
+                        .execute()
+                    )
+
+                    success += 1
+
+                except Exception as e:
+                    failed += 1
+                    print("NAME SYNC ERROR:", repr(e), flush=True)
+
+                await asyncio.sleep(0.5)
+
+            start += len(res.data)
+
+        await interaction.followup.send(
+            f"🌸 ユーザー名同期完了！\n"
+            f"成功：{success}人\n"
+            f"失敗：{failed}人",
+            ephemeral=True
+        )
+
+    except Exception as e:
+        print("SYNC ERROR:", repr(e), flush=True)
+
+        await interaction.followup.send(
+            f"同期中にエラーが発生しました。\n"
+            f"成功：{success}人\n"
+            f"失敗：{failed}人",
+            ephemeral=True
+        )
 
 async def create_ranking_text(guild, page: int, mode="count"):
     page = max(1, page)

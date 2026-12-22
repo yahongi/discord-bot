@@ -3328,46 +3328,144 @@ async def vccount(interaction: discord.Interaction, member: discord.Member = Non
     except Exception as e:
         print("ERROR:", repr(e), flush=True)
 
-async def create_ranking_text(guild, page: int):
-    if page < 1:
-        page = 1
+async def get_attendance_name(guild, row):
+    user_id = int(row["user_id"])
+    member = guild.get_member(user_id) if guild else None
+    user = member
 
+    if user is None and guild:
+        try:
+            member = await guild.fetch_member(user_id)
+            user = member
+        except discord.HTTPException:
+            pass
+
+    if user is None:
+        try:
+            user = await bot.fetch_user(user_id)
+        except discord.HTTPException:
+            pass
+
+    if user is not None:
+        username = user.name
+        display_name = user.display_name
+
+        if member is None:
+            display_name = row.get("display_name") or display_name
+
+        if (
+            row.get("username") != username
+            or row.get("display_name") != display_name
+        ):
+            try:
+                await asyncio.to_thread(
+                    lambda: supabase.table("vc_count")
+                    .update({
+                        "username": username,
+                        "display_name": display_name
+                    })
+                    .eq("user_id", row["user_id"])
+                    .execute()
+                )
+            except Exception as e:
+                print("NAME SAVE ERROR:", repr(e), flush=True)
+
+        return display_name
+
+    return (
+        row.get("display_name")
+        or row.get("username")
+        or f"名前未取得 ({user_id})"
+    )
+
+
+async def create_ranking_text(guild, page: int, mode="count"):
+    page = max(1, page)
     start = (page - 1) * 10
     end = start + 9
 
-    res = supabase.table("vc_count").select("*").order(
-        "count",
-        desc=True
-    ).range(start, end).execute()
+    column = "max_count" if mode == "max_count" else "count"
+
+    res = await asyncio.to_thread(
+        lambda: supabase.table("vc_count")
+        .select("*")
+        .order(column, desc=True)
+        .order("user_id")
+        .range(start, end)
+        .execute()
+    )
 
     if not res.data:
         return "データがありません"
 
+    if column == "max_count":
+        title = "👑 歴代最高出席ランキング"
+    else:
+        title = "🏆 連続出席日数ランキング"
+
     text = (
-        f"🏆 連続出席日数ランキング\n"
+        f"{title}\n"
         f"（{start + 1}位 ～ {start + len(res.data)}位）\n\n"
     )
 
     for i, row in enumerate(res.data, start=start + 1):
-        user_id = int(row["user_id"])
-        member = guild.get_member(user_id)
+        name = await get_attendance_name(guild, row)
+        name = discord.utils.escape_markdown(name)
+        name = discord.utils.escape_mentions(name)
 
-        if member:
-            name = member.display_name
-        else:
-            name = f"ID:{user_id}"
+        medal = {1: "🥇", 2: "🥈", 3: "🥉"}.get(i, "▫️")
 
-        text += f"{i}位：{name} - {row['count']}日\n"
+        text += (
+            f"{medal} {i}位：{name}"
+            f" - {row.get(column, 0)}日\n"
+        )
 
     return text
 
 
 class RankingView(discord.ui.View):
-    def __init__(self, page: int):
+    def __init__(self, page: int, mode="count"):
         super().__init__(timeout=None)
         self.page = page
+        self.mode = mode
 
-    @discord.ui.button(label="前へ", style=discord.ButtonStyle.gray)
+    async def update_ranking(self, interaction, page, mode):
+        await interaction.response.defer()
+
+        try:
+            text = await create_ranking_text(
+                interaction.guild,
+                page,
+                mode
+            )
+
+            if text == "データがありません":
+                await interaction.followup.send(
+                    "これ以上ページはありません",
+                    ephemeral=True
+                )
+                return
+
+            self.page = page
+            self.mode = mode
+
+            await interaction.edit_original_response(
+                content=text,
+                view=self,
+                allowed_mentions=discord.AllowedMentions.none()
+            )
+
+        except Exception as e:
+            print("RANKING ERROR:", repr(e), flush=True)
+            await interaction.followup.send(
+                "ランキングの取得に失敗しました",
+                ephemeral=True
+            )
+
+    @discord.ui.button(
+        label="前へ",
+        style=discord.ButtonStyle.gray
+    )
     async def prev_page(self, interaction: discord.Interaction, button: Button):
         if self.page <= 1:
             await interaction.response.send_message(
@@ -3376,30 +3474,35 @@ class RankingView(discord.ui.View):
             )
             return
 
-        self.page -= 1
-        text = await create_ranking_text(interaction.guild, self.page)
-
-        await interaction.response.edit_message(
-            content=text,
-            view=self
+        await self.update_ranking(
+            interaction, self.page - 1, self.mode
         )
 
-    @discord.ui.button(label="次へ", style=discord.ButtonStyle.gray)
+    @discord.ui.button(
+        label="次へ",
+        style=discord.ButtonStyle.gray
+    )
     async def next_page(self, interaction: discord.Interaction, button: Button):
-        self.page += 1
-        text = await create_ranking_text(interaction.guild, self.page)
+        await self.update_ranking(
+            interaction, self.page + 1, self.mode
+        )
 
-        if text == "データがありません":
-            self.page -= 1
-            await interaction.response.send_message(
-                "これ以上次のページはありません",
-                ephemeral=True
-            )
-            return
+    @discord.ui.button(
+        label="現在のランキング",
+        style=discord.ButtonStyle.blurple
+    )
+    async def current_ranking(self, interaction: discord.Interaction, button: Button):
+        await self.update_ranking(
+            interaction, 1, "count"
+        )
 
-        await interaction.response.edit_message(
-            content=text,
-            view=self
+    @discord.ui.button(
+        label="歴代最高ランキング",
+        style=discord.ButtonStyle.green
+    )
+    async def best_ranking(self, interaction: discord.Interaction, button: Button):
+        await self.update_ranking(
+            interaction, 1, "max_count"
         )
 
 async def create_flower_ranking_text(guild, page: int):

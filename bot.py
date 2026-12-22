@@ -107,6 +107,10 @@ def generate_slot_settings(
 SUPABASE_URL = os.environ["SUPABASE_URL"]
 SUPABASE_KEY = os.environ["SUPABASE_KEY"]
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+supabase_admin = create_client(
+    os.environ["SUPABASE_URL"],
+    os.environ["SUPABASE_ADMIN_KEY"]
+)
 
 TOKEN = os.environ["TOKEN"]
 GUILD_ID = 1463536665632051213
@@ -4333,7 +4337,7 @@ async def admin_attendance_edit(
 
     try:
         res = await asyncio.to_thread(
-            lambda: supabase.rpc(
+            lambda: supabase_admin.rpc(
                 "admin_edit_attendance",
                 {
                     "p_admin_id": str(interaction.user.id),
@@ -4345,7 +4349,7 @@ async def admin_attendance_edit(
         )
 
         data = res.data
-
+        
         await interaction.followup.send(
             f"🌸 出席日数の修正完了！\n\n"
             f"対象：{member.display_name}\n"
@@ -4402,7 +4406,7 @@ async def admin_attendance_max_edit(
 
     try:
         res = await asyncio.to_thread(
-            lambda: supabase.rpc(
+            lambda: supabase_admin.rpc(
                 "admin_edit_attendance_max",
                 {
                     "p_admin_id": str(interaction.user.id),
@@ -4414,7 +4418,7 @@ async def admin_attendance_max_edit(
         )
 
         data = res.data
-
+        
         await interaction.followup.send(
             f"👑 歴代最高記録の修正完了！\n\n"
             f"対象：{member.display_name}\n"

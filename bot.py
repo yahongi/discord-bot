@@ -4297,6 +4297,141 @@ async def on_member_remove(member):
     except discord.HTTPException as e:
         print("MEMBER REMOVE LOG SEND ERROR:", repr(e), flush=True)
         
+@bot.tree.command(
+    name="出席修正",
+    description="現在の連続出席日数を修正します"
+)
+@app_commands.guild_only()
+@app_commands.default_permissions(administrator=True)
+@app_commands.describe(
+    member="修正するメンバー",
+    count="修正後の出席日数",
+    reason="修正する理由"
+)
+async def admin_attendance_edit(
+    interaction: discord.Interaction,
+    member: discord.Member,
+    count: int,
+    reason: str
+):
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message(
+            "管理者のみ使用できます。",
+            ephemeral=True
+        )
+        return
+
+    if count < 0 or not reason.strip():
+        await interaction.response.send_message(
+            "日数と修正理由を正しく入力してください。",
+            ephemeral=True
+        )
+        return
+
+    await interaction.response.defer(ephemeral=True)
+
+    try:
+        res = await asyncio.to_thread(
+            lambda: supabase.rpc(
+                "admin_edit_attendance",
+                {
+                    "p_admin_id": str(interaction.user.id),
+                    "p_user_id": str(member.id),
+                    "p_count": count,
+                    "p_reason": reason
+                }
+            ).execute()
+        )
+
+        data = res.data
+
+        await interaction.followup.send(
+            f"🌸 出席日数の修正完了！\n\n"
+            f"対象：{member.display_name}\n"
+            f"変更前：{data['old_count']}日\n"
+            f"変更後：{data['new_count']}日\n"
+            f"歴代最高：{data['max_count']}日\n"
+            f"理由：{reason}\n\n"
+            f"バックアップ・修正履歴保存完了",
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none()
+        )
+
+    except Exception as e:
+        print("ATTENDANCE EDIT ERROR:", repr(e), flush=True)
+        await interaction.followup.send(
+            "出席日数の修正に失敗しました。ログを確認してください。",
+            ephemeral=True
+        )
+
+
+@bot.tree.command(
+    name="最高出席修正",
+    description="歴代最高出席日数を修正します"
+)
+@app_commands.guild_only()
+@app_commands.default_permissions(administrator=True)
+@app_commands.describe(
+    member="修正するメンバー",
+    count="修正後の最高出席日数",
+    reason="修正する理由"
+)
+async def admin_attendance_max_edit(
+    interaction: discord.Interaction,
+    member: discord.Member,
+    count: int,
+    reason: str
+):
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message(
+            "管理者のみ使用できます。",
+            ephemeral=True
+        )
+        return
+
+    if count < 0 or not reason.strip():
+        await interaction.response.send_message(
+            "日数と修正理由を正しく入力してください。",
+            ephemeral=True
+        )
+        return
+
+    await interaction.response.defer(ephemeral=True)
+
+    try:
+        res = await asyncio.to_thread(
+            lambda: supabase.rpc(
+                "admin_edit_attendance_max",
+                {
+                    "p_admin_id": str(interaction.user.id),
+                    "p_user_id": str(member.id),
+                    "p_max_count": count,
+                    "p_reason": reason
+                }
+            ).execute()
+        )
+
+        data = res.data
+
+        await interaction.followup.send(
+            f"👑 歴代最高記録の修正完了！\n\n"
+            f"対象：{member.display_name}\n"
+            f"現在の出席：{data['count']}日\n"
+            f"変更前：{data['old_max_count']}日\n"
+            f"変更後：{data['new_max_count']}日\n"
+            f"理由：{reason}\n\n"
+            f"バックアップ・修正履歴保存完了",
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none()
+        )
+
+    except Exception as e:
+        print("MAX ATTENDANCE EDIT ERROR:", repr(e), flush=True)
+        await interaction.followup.send(
+            "最高記録の修正に失敗しました。\n"
+            "現在の出席日数より低い記録は設定できません。",
+            ephemeral=True
+        )
 
 keep_alive()
 bot.run(TOKEN)
